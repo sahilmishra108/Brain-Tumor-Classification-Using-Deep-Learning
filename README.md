@@ -1,115 +1,78 @@
-# 🧠 Brain Tumor Classification Using Deep Learning 
+# Brain Tumor Classification Using Deep Learning
 
-**Brain Tumor Classifier** is a deep learning-powered Flask application that detects and classifies brain tumors from MRI images. The project integrates convolutional neural networks (CNNs) with a clean web interface to assist in medical image diagnostics.
+Detects brain tumors in MRI scans with a fine-tuned **VGG19** network, served through **NeuroScan**, a Flask web app that shows the verdict, the model's confidence and a **Grad-CAM heatmap** of the region that drove the decision.
 
-## 📌 Key Features
+![NeuroScan interface](docs/screenshot.jpg)
 
-- 🧠 Classifies MRI images into tumor types using CNNs
-- 🔁 Uses Transfer Learning (e.g., VGG19) for improved performance
-- 📊 Shows prediction results in real-time
-- 🧪 Trained with real MRI datasets
-- 🌐 Flask-powered web interface for easy usage
-- 📁 Saves flagged/predicted images for analysis
+## Results
 
----
-## 📹 Video Demo
+Measured on **38 held-out test scans** the model never saw during training:
 
+| Metric | Score |
+| --- | --- |
+| Accuracy | **86.8%** |
+| Tumor recall (tumors caught) | 95.7% (22 of 23) |
+| Tumor precision | 84.6% |
 
-https://github.com/user-attachments/assets/dbcd802d-eb44-4272-a0b8-8d109da94c25
+Confusion matrix (rows = truth): no tumor 11 correct / 4 flagged as tumor · tumor 22 caught / 1 missed.
+Full numbers are in [`models/metrics.json`](models/metrics.json).
 
----
+## How it works
 
+1. **Crop to the brain.** Each scan is blurred and thresholded, and the largest contour is used to cut away the black border around the skull.
+2. **Resize** to 240 × 240 and apply VGG19's ImageNet preprocessing.
+3. **Classify** with VGG19 (pretrained on ImageNet): a new head (global average pooling → dense 128 → softmax) is trained first with the backbone frozen, then the last convolutional block (`block5`) is fine-tuned with a small learning rate. Training uses random flips, rotations, zoom, shifts and brightness changes.
+4. **Explain** with Grad-CAM on `block5_conv4`, overlaid on the scan.
 
-## 📂 Project Structure
+## Run it
 
-| File/Folder                                                       | Description                                                  |
-|-------------------------------------------------------------------|--------------------------------------------------------------|
-| 📁 `Brain-Tumor-Classification-Using-Deep-Learning/`              | Root project directory                                       |
-| ├── `Advance DL Project Brain Tumor Image Classification.ipynb`  | Jupyter notebook for model training and evaluation           |
-| ├── `archive.zip`                                                | MRI dataset archive                                          |
-| ├── `README.md`                                                  | Project documentation                                        |
-| ├── `LICENSE`                                                    | MIT License                                                  |
-| ├── `.gitignore`                                                 | Files/folders ignored by Git                                 |
-| 📁 `Brain Tumor Classification using DL/`                         | Flask app directory                                          |
-| ├── `app.py`                                                     | Flask server script with upload & prediction routes          |
-| ├── `flagged/image/`                                             | Stores uploaded and predicted images                         |
-| 📁 `static/css/`                                                  | Static frontend CSS files (Bootstrap grid)                   |
-| ├── `bootstrap-grid.css`                                         | Grid system for layout                                       |
-| └── `bootstrap-grid.css.map`                                     | Source map for the grid CSS                                  |
+Requires Python 3.10–3.13.
 
----
+```bash
+git clone https://github.com/sahilmishra108/Brain-Tumor-Classification-Using-Deep-Learning.git
+cd Brain-Tumor-Classification-Using-Deep-Learning
+python -m venv .venv
+.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python app.py
+```
 
-## 🧱 Core Technologies
+Open http://127.0.0.1:5000, drop in an MRI image or click one of the sample scans. Uploaded scans are processed in memory and never saved.
 
-| Tool / Library       | Description                                              |
-| -------------------- | -------------------------------------------------------- |
-| **Python**           | Core programming language used across the project        |
-| **Jupyter Notebook** | Interactive environment for training and evaluation      |
-| **TensorFlow**       | Deep learning framework used for model building          |
-| **Keras**            | High-level neural networks API for TensorFlow            |
-| **OpenCV**           | Image processing library for handling MRI scans          |
-| **Scikit-Learn**     | Machine learning utilities for metrics and preprocessing |
-| **Pandas**           | Data manipulation and analysis                           |
-| **NumPy**            | Numerical computing and array manipulation               |
-| **Matplotlib**       | Visualization library used for plotting graphs           |
-| **Flask**            | Lightweight web framework for serving the model          |
-| **Bootstrap**        | CSS framework used for basic UI layout and styling       |
+The fine-tuned layers are in `models/` (34 MB). On first start Keras downloads the standard VGG19 ImageNet weights (80 MB) once and caches them. To retrain from scratch (about 25 minutes on a laptop CPU):
 
+```bash
+python train.py
+```
 
----
+## Dataset
 
-## 🧠 Model Workflow
+`archive.zip` holds the public [Brain MRI Images for Brain Tumor Detection](https://www.kaggle.com/datasets/navoneel/brain-mri-images-for-brain-tumor-detection) dataset: **253 scans**, 155 with a tumor and 98 without. `train.py` reads it directly from the zip and splits it 70 / 15 / 15 (train / validation / test) per class with a fixed seed.
 
-1. Preprocess and augment MRI images (resize, normalize)
-2. Use CNN with transfer learning (e.g., VGG19)
-3. Train on labeled tumor categories
-4. Evaluate using accuracy, confusion matrix
-5. Serve model via Flask for real-time predictions
+## Project structure
 
----
+| Path | What it is |
+| --- | --- |
+| `app.py` | Flask server: upload endpoint and web page |
+| `tumor_model.py` | Model definition, preprocessing (brain crop) and Grad-CAM |
+| `train.py` | Training and evaluation script |
+| `models/` | Trained weights and test metrics |
+| `templates/`, `static/` | Web interface; `static/samples/` holds held-out test scans |
+| `Advance DL Project Brain Tumor Image Classification.ipynb` | Original exploration notebook |
+| `archive.zip` | Dataset |
 
-## 🧪 Sample Results
+## Limitations
 
-- Validation Accuracy: ~95%
-- Tumor Types Detected:
-  - Glioma
-  - Meningioma
-  - Pituitary Tumor
-  - No Tumor
+This is a student research project, **not a medical device**. It was trained on 253 images from a single public dataset and only answers *tumor / no tumor*: it does not identify the tumor type, size or location, and has not been validated clinically. Never use it to diagnose or rule out disease.
 
----
+## Tech stack
 
-## 📸 Web App Interface
+Python · TensorFlow / Keras · VGG19 · OpenCV · NumPy · Flask · HTML, CSS, JavaScript
 
-- Upload a brain MRI image (JPG, PNG)
-- Get tumor prediction in seconds
-- Download and flag the image for reference
+## Author
 
----
- ##  🗂 Dataset
- 
-The dataset (archive.zip) includes MRI images for 4 tumor types. It is used for both training and testing. Make sure to extract and organize as needed.
+**Sahil Mishra** · [GitHub @sahilmishra108](https://github.com/sahilmishra108) · sahilvatsa959@gmail.com
 
----
- ## 📘 Sample Usage
-Start the Flask server
+## License
 
-Open the browser and navigate to http://localhost:5000
-
-Upload an MRI scan
-
-View prediction and save the result
-
----
- ## 📄 License
-MIT License – you are free to use, modify, and share with proper attribution.
-
----
-
-## 🙋 Author
-Your: Sahil Mishra
-
-GitHub: sahilmishra108
-
-Email: sahilvatsa959@gmail.com
-
+[MIT](LICENSE)

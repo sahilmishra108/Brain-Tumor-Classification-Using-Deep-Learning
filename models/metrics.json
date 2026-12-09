@@ -1,0 +1,18 @@
+{
+  "test_images": 38,
+  "accuracy": 0.8684,
+  "tumor_recall": 0.9565,
+  "tumor_precision": 0.8462,
+  "confusion_matrix": {
+    "tn": 11,
+    "fp": 4,
+    "fn": 1,
+    "tp": 22
+  },
+  "split": {
+    "train": 177,
+    "val": 38,
+    "test": 38,
+    "seed": 42
+  }
+}

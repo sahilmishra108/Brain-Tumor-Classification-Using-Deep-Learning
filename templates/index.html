@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NeuroScan · Brain Tumor MRI Classifier</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%230f766e'/><path d='M10 17c0-4 3-7 6-7s6 3 6 7-3 5-6 5-6-1-6-5z' fill='white'/></svg>">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M9.5 2A3.5 3.5 0 0 0 6 5.5v.1A3.5 3.5 0 0 0 3.5 9a3.5 3.5 0 0 0 .7 2.1A3.5 3.5 0 0 0 3 13.8 3.5 3.5 0 0 0 6 17.3V18a4 4 0 0 0 6 3.5V3.3A3.5 3.5 0 0 0 9.5 2zm5 0A3.5 3.5 0 0 0 12 3.3v18.2a4 4 0 0 0 6-3.5v-.7a3.5 3.5 0 0 0 3-3.5 3.5 3.5 0 0 0-1.2-2.7 3.5 3.5 0 0 0 .7-2.1A3.5 3.5 0 0 0 18 5.6v-.1A3.5 3.5 0 0 0 14.5 2z"/></svg>
+        </span>
+        <span>NeuroScan</span>
+      </div>
+      <span class="pill">VGG19 · Grad-CAM</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="intro">
+      <h1>Check a brain MRI for a tumor</h1>
+      <p>Upload an axial brain MRI slice. A fine-tuned VGG19 network classifies it as
+        <strong>tumor</strong> or <strong>no tumor</strong> and highlights the region that drove its decision.</p>
+    </section>
+
+    <div class="grid">
+      <section class="card" aria-labelledby="upload-h">
+        <h2 id="upload-h">1 · Scan</h2>
+        <label id="drop" class="drop" tabindex="0">
+          <input id="file" type="file" accept="image/*" hidden>
+          <img id="preview" alt="" hidden>
+          <span id="drop-text" class="drop-text">
+            <svg viewBox="0 0 24 24" width="36" height="36" aria-hidden="true"><path fill="currentColor" d="M19 15v4H5v-4H3v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4zM12 3 7 8h4v7h2V8h4z"/></svg>
+            <strong>Drop an MRI image here</strong>
+            <span>or click to browse · JPG, PNG, up to 10 MB</span>
+          </span>
+        </label>
+
+        {% if samples %}
+        <div class="samples">
+          <p class="muted">No scan handy? Try one from the held-out test set:</p>
+          <div class="sample-row">
+            {% for s in samples %}
+            <button type="button" class="sample" data-src="{{ url_for('static', filename='samples/' ~ s) }}" title="{{ s }}">
+              <img src="{{ url_for('static', filename='samples/' ~ s) }}" alt="Sample scan {{ loop.index }}">
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+
+        <button id="analyze" class="btn" type="button" disabled>Analyse scan</button>
+      </section>
+
+      <section class="card" aria-labelledby="result-h" aria-live="polite">
+        <h2 id="result-h">2 · Result</h2>
+
+        <div id="empty" class="empty">
+          <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>
+          <p>Your result will appear here.</p>
+        </div>
+
+        <div id="loading" class="empty" hidden>
+          <div class="spinner" aria-hidden="true"></div>
+          <p>Analysing scan…</p>
+        </div>
+
+        <div id="error" class="alert" role="alert" hidden></div>
+
+        <div id="result" hidden>
+          <div id="verdict" class="verdict">
+            <span id="verdict-icon" class="verdict-icon" aria-hidden="true"></span>
+            <div>
+              <div id="verdict-label" class="verdict-label"></div>
+              <div id="verdict-sub" class="verdict-sub"></div>
+            </div>
+          </div>
+
+          <div class="bars">
+            <div class="bar-row">
+              <span>Tumor</span>
+              <div class="bar"><div id="bar-tumor" class="fill tumor"></div></div>
+              <span id="pct-tumor" class="pct"></span>
+            </div>
+            <div class="bar-row">
+              <span>No tumor</span>
+              <div class="bar"><div id="bar-clear" class="fill clear"></div></div>
+              <span id="pct-clear" class="pct"></span>
+            </div>
+          </div>
+
+          <div class="views">
+            <figure>
+              <img id="scan-img" alt="Cropped scan the model analysed">
+              <figcaption>Scan (cropped to the brain)</figcaption>
+            </figure>
+            <figure>
+              <img id="heat-img" alt="Grad-CAM heatmap over the scan">
+              <figcaption>Grad-CAM: where the model looked</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card stats">
+      <h2>About the model</h2>
+      <div class="stat-row">
+        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.accuracy * 100) }}%</span><span class="stat-lbl">test accuracy</span></div>
+        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.tumor_recall * 100) }}%</span><span class="stat-lbl">tumors caught (recall)</span></div>
+        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.tumor_precision * 100) }}%</span><span class="stat-lbl">precision</span></div>
+        <div class="stat"><span class="stat-num">{{ metrics.test_images }}</span><span class="stat-lbl">held-out test scans</span></div>
+      </div>
+      <p class="muted">VGG19 pretrained on ImageNet, last convolutional block fine-tuned on 253 labelled brain MRI scans
+        (train {{ metrics.split.train }} · validation {{ metrics.split.val }} · test {{ metrics.split.test }}).
+        The test scans were never seen during training.</p>
+    </section>
+
+    <p class="disclaimer"><strong>Not a medical device.</strong> This is a student research project trained on a small public dataset.
+      It must not be used to diagnose, rule out or treat any condition. Always consult a qualified radiologist or doctor.</p>
+  </main>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
