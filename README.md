@@ -13,13 +13,13 @@ Detects brain tumors in MRI scans with an ensemble of two pretrained CNNs (**Eff
 - **Session worklist:** every case analysed in the tab, clickable to reopen.
 - **Example cases:** six held-out scans to try without uploading anything.
 
-On the 38 held-out scans, four of the five errors came with moderate or low confidence, so the confidence band is a useful warning sign.
+On the 38 held-out scans, all five errors came with moderate or low confidence (75% or less), so the confidence band is a useful warning sign.
 
 ## Results
 
 | Evaluation | Accuracy |
 | --- | --- |
-| 5-fold cross-validation over all 253 scans (5 repeats) | **91.9%** |
+| 5-fold cross-validation over all 253 scans (5 repeats) | **92.0%** |
 | 38 held-out test scans, scored once | 86.8% (33 of 38) |
 
 On the test scans it caught 21 of 23 tumors (91.3% recall) with 87.5% precision; confusion matrix (rows = truth): no tumor 12 correct / 3 flagged as tumor · tumor 21 caught / 2 missed.
@@ -40,7 +40,7 @@ Six ImageNet backbones were compared by 5-fold cross-validation on the 215 train
 | VGG19 | 87.8% |
 | ConvNeXt-Tiny | 87.0% |
 
-For reference, the original notebook's VGG19 reached about 70% validation accuracy. Over all 253 scans, VGG19 features cross-validate at 88.1% against the ensemble's 91.9%.
+For reference, the original notebook's VGG19 reached about 70% validation accuracy. Over all 253 scans, VGG19 features cross-validate at 88.1% against the ensemble's 92.0%.
 
 ## How it works
 
@@ -50,7 +50,7 @@ For reference, the original notebook's VGG19 reached about 70% validation accura
 4. **Classify** each feature vector with a logistic regression head trained on the MRI scans (plus 6 augmented copies of each: flips, rotations, zoom, shifts, brightness), then average the two tumor probabilities.
 5. **Explain.** Because each head is linear on pooled features, its class activation map is exact: the head's weights applied to every position of the last feature map. The two maps are averaged and overlaid on the scan.
 
-At serving time both networks run as **ONNX** models with ONNX Runtime instead of TensorFlow. Predictions are identical (checked on all 253 scans), a scan takes about 0.3 s on a CPU, and the app uses about 270 MB of memory, so it fits free hosting.
+At serving time both networks run as **8-bit ONNX** models (20 MB and 23 MB) with ONNX Runtime instead of TensorFlow: a scan takes about 0.3 s on a CPU and the app needs about 160 MB of memory, so it fits free hosting. The classifier heads are trained on features from these exact 8-bit models (one scan at a time, as the app runs them), so every number above is what the deployed app does.
 
 ## Run it
 

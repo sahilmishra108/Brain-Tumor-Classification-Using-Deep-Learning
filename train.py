@@ -30,7 +30,7 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from tumor_model import BACKBONE_NAMES, HEADS_PATH, IMG_SIZE, prepare
+from tumor_model import BACKBONE_NAMES, HEADS_PATH, IMG_SIZE, MODELS_DIR, prepare, preprocess
 
 ROOT = Path(__file__).parent
 SEED = 42
@@ -99,23 +99,45 @@ def get_backbone(name):
     return ctor(include_top=False, weights="imagenet", input_shape=(IMG_SIZE, IMG_SIZE, 3)), prep
 
 
-def features(name, x, cache: Path | None):
-    """Pooled features for every scan, plus N_AUG augmented copies."""
-    path = cache / f"{name}.npz" if cache else None
-    if path and path.exists():
-        d = np.load(path)
-        return d["orig"], d["aug"]
+def _onnx_pooled(name):
+    """Pooled features from the exact ONNX model the app serves."""
+    import onnxruntime as ort
+
+    sess = ort.InferenceSession(str(MODELS_DIR / f"{name}.onnx"), providers=["CPUExecutionProvider"])
+    inp = sess.get_inputs()[0].name
+
+    def run(batch_rgb):
+        # One scan at a time, like the app: 8-bit (dynamically quantised) models
+        # scale activations per call, so batching would change the features.
+        out = [sess.run(None, {inp: preprocess(name, img[None])})[0].mean(axis=(1, 2)) for img in batch_rgb]
+        return np.concatenate(out)
+
+    return run
+
+
+def _keras_pooled(name):
     import tensorflow as tf
 
     fmap_model, prep = get_backbone(name)
     model = tf.keras.Sequential([fmap_model, tf.keras.layers.GlobalAveragePooling2D()])
+    return lambda batch_rgb: model.predict(prep(batch_rgb.astype(np.float32).copy()), batch_size=16, verbose=0)
+
+
+def features(name, x, cache: Path | None):
+    """Pooled features for every scan, plus N_AUG augmented copies.
+
+    The served backbones use their ONNX models (run export_onnx.py first),
+    so the heads are trained on exactly the features the app computes.
+    """
+    path = cache / f"{name}.npz" if cache else None
+    if path and path.exists():
+        d = np.load(path)
+        return d["orig"], d["aug"]
+    pooled = _onnx_pooled(name) if name in BACKBONE_NAMES else _keras_pooled(name)
     rng = random.Random(0)
     t = time.time()
-    orig = model.predict(prep(x.astype(np.float32).copy()), batch_size=16, verbose=0)
-    aug = np.stack([
-        model.predict(prep(np.stack([augment(i, rng) for i in x]).astype(np.float32)), batch_size=16, verbose=0)
-        for _ in range(N_AUG)
-    ])
+    orig = pooled(x)
+    aug = np.stack([pooled(np.stack([augment(i, rng) for i in x])) for _ in range(N_AUG)])
     print(f"  {name}: {orig.shape[1]}-d features in {time.time() - t:.0f}s", flush=True)
     if path:
         path.parent.mkdir(parents=True, exist_ok=True)

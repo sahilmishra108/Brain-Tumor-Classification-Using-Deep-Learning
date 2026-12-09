@@ -11,8 +11,8 @@
     "fn": 2,
     "tp": 21
   },
-  "cv_accuracy_train_val": 0.9318,
-  "cv_accuracy_all_scans": 0.9194,
+  "cv_accuracy_train_val": 0.9302,
+  "cv_accuracy_all_scans": 0.9202,
   "split": {
     "train": 177,
     "val": 38,
