@@ -4,6 +4,7 @@
   "accuracy": 0.8684,
   "tumor_recall": 0.913,
   "tumor_precision": 0.875,
+  "specificity": 0.8,
   "confusion_matrix": {
     "tn": 12,
     "fp": 3,

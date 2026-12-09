@@ -1,6 +1,7 @@
-"""NeuroScan: web interface for the VGG19 brain tumor classifier.
+"""NeuroScan: web interface for the brain tumor MRI classifier.
 
-    python app.py            # http://127.0.0.1:5000
+    python app.py                                  # http://127.0.0.1:5000
+    gunicorn app:app --bind 0.0.0.0:$PORT          # production
 
 Uploaded scans are processed in memory and never written to disk.
 """
@@ -15,7 +16,7 @@ from pathlib import Path
 import cv2
 from flask import Flask, jsonify, render_template, request
 
-from tumor_model import HEADS_PATH, TumorClassifier, decode_image, overlay
+from tumor_model import HEADS_PATH, IMG_SIZE, TumorClassifier, decode_image, heat_rgba
 
 ROOT = Path(__file__).parent
 ALLOWED = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
@@ -29,8 +30,9 @@ classifier = TumorClassifier()
 METRICS = json.loads((HEADS_PATH.parent / "metrics.json").read_text())
 
 
-def to_data_url(rgb) -> str:
-    ok, buf = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+def png_data_url(img, rgba: bool = False) -> str:
+    code = cv2.COLOR_RGBA2BGRA if rgba else cv2.COLOR_RGB2BGR
+    ok, buf = cv2.imencode(".png", cv2.cvtColor(img, code))
     return "data:image/png;base64," + base64.b64encode(buf).decode()
 
 
@@ -42,6 +44,11 @@ def samples() -> list[str]:
 @app.get("/")
 def index():
     return render_template("index.html", metrics=METRICS, samples=samples())
+
+
+@app.get("/healthz")
+def health():
+    return {"status": "ok"}
 
 
 @app.post("/api/predict")
@@ -56,14 +63,19 @@ def predict():
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 
-    result = classifier.predict(image)
+    r = classifier.predict(image)
     return jsonify(
-        label=result["label"],
-        tumor=result["tumor"],
-        confidence=result["confidence"],
-        probabilities=result["probabilities"],
-        scan=to_data_url(result["image"]),
-        heatmap=to_data_url(overlay(result["image"], result["heatmap"])),
+        label=r["label"],
+        tumor=r["tumor"],
+        confidence=r["confidence"],
+        probabilities=r["probabilities"],
+        members=r["members"],
+        region=r["region"],
+        original_size=r["original_size"],
+        input_size=[IMG_SIZE, IMG_SIZE],
+        ms=r["ms"],
+        scan=png_data_url(r["image"]),
+        heatmap=png_data_url(heat_rgba(r["heatmap"]), rgba=True),
     )
 
 

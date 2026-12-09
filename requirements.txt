@@ -1,5 +1,6 @@
-tensorflow>=2.16
+# Serving (what the web app needs)
+onnxruntime>=1.18
 opencv-python-headless>=4.8
 numpy>=1.26
 flask>=3.0
-scikit-learn>=1.3   # training only
+gunicorn>=22.0

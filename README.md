@@ -1,8 +1,19 @@
 # Brain Tumor Classification Using Deep Learning
 
-Detects brain tumors in MRI scans with an ensemble of two pretrained CNNs (**EfficientNetV2-S** and **ResNet50V2**), served through **NeuroScan**, a Flask web app that shows the verdict, the model's confidence and a **heatmap** of the region that drove the decision.
+Detects brain tumors in MRI scans with an ensemble of two pretrained CNNs (**EfficientNetV2-S** and **ResNet50V2**), served through **NeuroScan**, a clinical-style web viewer that shows the model's impression, its confidence and a **heatmap** of the region that drove the decision.
 
 ![NeuroScan interface](docs/screenshot.jpg)
+
+## The interface
+
+- **Case intake:** case ID, age, sex, scan date, sequence and a note. These stay in the browser; only the image is sent, and it is never stored.
+- **Image viewer:** scan, heatmap overlay or side by side; zoom (wheel or buttons), pan (drag), brightness, contrast, invert and heatmap opacity; case details in the image corners.
+- **Findings panel:** model impression, tumor probability on a gauge with the decision threshold, a confidence band (high ≥ 90%, moderate 70–90%, low < 70%), the attention region and a suggested action.
+- **Printable report:** one-page A4 report with case details, the analysed slice, the heatmap and the findings.
+- **Session worklist:** every case analysed in the tab, clickable to reopen.
+- **Example cases:** six held-out scans to try without uploading anything.
+
+On the 38 held-out scans, four of the five errors came with moderate or low confidence, so the confidence band is a useful warning sign.
 
 ## Results
 
@@ -39,6 +50,8 @@ For reference, the original notebook's VGG19 reached about 70% validation accura
 4. **Classify** each feature vector with a logistic regression head trained on the MRI scans (plus 6 augmented copies of each: flips, rotations, zoom, shifts, brightness), then average the two tumor probabilities.
 5. **Explain.** Because each head is linear on pooled features, its class activation map is exact: the head's weights applied to every position of the last feature map. The two maps are averaged and overlaid on the scan.
 
+At serving time both networks run as **ONNX** models with ONNX Runtime instead of TensorFlow. Predictions are identical (checked on all 253 scans), a scan takes about 0.3 s on a CPU, and the app uses about 270 MB of memory, so it fits free hosting.
+
 ## Run it
 
 Requires Python 3.10–3.13.
@@ -54,13 +67,25 @@ python app.py
 
 Open http://127.0.0.1:5000, drop in an MRI image or click one of the sample scans. Uploaded scans are processed in memory and never saved.
 
-The trained heads are tiny (`models/heads.npz`). On first start Keras downloads the standard EfficientNetV2-S and ResNet50V2 ImageNet weights (about 175 MB) once and caches them.
+The app needs no TensorFlow: `requirements.txt` is just ONNX Runtime, OpenCV, NumPy, Flask and Gunicorn.
 
-To retrain (about 10 minutes on a laptop CPU; add `--compare` to re-run the backbone comparison, about 30 minutes more):
+To retrain, install the training extras and run the two scripts (about 10 minutes on a laptop CPU; add `--compare` to re-run the backbone comparison, about 30 minutes more):
 
 ```bash
+pip install -r requirements-train.txt
 python train.py --cache features
+python export_onnx.py
 ```
+
+## Deploy for free (Render)
+
+The repo includes a [`render.yaml`](render.yaml) blueprint for Render's free plan (512 MB):
+
+1. Sign in at [render.com](https://render.com) with GitHub.
+2. **New → Blueprint**, pick this repository, and click **Apply**.
+3. The first build takes a few minutes; the app is then live at `https://neuroscan-xxxx.onrender.com`.
+
+Free services sleep after 15 minutes without visits; the first request after that takes about a minute while it wakes up.
 
 ## Dataset
 
@@ -70,10 +95,13 @@ python train.py --cache features
 
 | Path | What it is |
 | --- | --- |
-| `app.py` | Flask server: upload endpoint and web page |
-| `tumor_model.py` | Backbones, preprocessing (brain crop), ensemble prediction and heatmaps |
+| `app.py` | Flask server: upload endpoint, health check and web page |
+| `tumor_model.py` | Preprocessing (brain crop), ONNX ensemble prediction and heatmaps |
 | `train.py` | Feature extraction, cross-validation, training and test evaluation |
-| `models/` | Trained classifier heads and metrics |
+| `export_onnx.py` | Exports both backbones from Keras to ONNX |
+| `models/` | ONNX backbones, trained classifier heads and metrics |
+| `render.yaml` | Free Render deployment |
+| `requirements.txt`, `requirements-train.txt` | Serving and training dependencies |
 | `templates/`, `static/` | Web interface; `static/samples/` holds held-out test scans |
 | `Advance DL Project Brain Tumor Image Classification.ipynb` | Original exploration notebook |
 | `archive.zip` | Dataset |
@@ -84,7 +112,7 @@ This is a student research project, **not a medical device**. It was trained on 
 
 ## Tech stack
 
-Python · TensorFlow / Keras · EfficientNetV2 · ResNet50V2 · scikit-learn · OpenCV · NumPy · Flask · HTML, CSS, JavaScript
+Python · TensorFlow / Keras · EfficientNetV2 · ResNet50V2 · ONNX Runtime · scikit-learn · OpenCV · NumPy · Flask · Gunicorn · HTML, CSS, JavaScript
 
 ## Author
 

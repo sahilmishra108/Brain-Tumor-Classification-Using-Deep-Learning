@@ -185,6 +185,7 @@ def main():
         "accuracy": round((tp + tn) / len(te), 4),
         "tumor_recall": round(tp / max(tp + fn, 1), 4),
         "tumor_precision": round(tp / max(tp + fp, 1), 4),
+        "specificity": round(tn / max(tn + fp, 1), 4),
         "confusion_matrix": {"tn": tn, "fp": fp, "fn": fn, "tp": tp},
         "cv_accuracy_train_val": round(cv, 4),
         "cv_accuracy_all_scans": round(cv_all, 4),

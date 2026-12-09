@@ -3,126 +3,244 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NeuroScan · Brain Tumor MRI Classifier</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%230f766e'/><path d='M10 17c0-4 3-7 6-7s6 3 6 7-3 5-6 5-6-1-6-5z' fill='white'/></svg>">
+  <title>NeuroScan · Brain MRI Tumor Screening</title>
+  <meta name="description" content="AI-assisted brain MRI tumor screening with explainable heatmaps. Research and education use only.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230b5cad'/><path d='M16 7a7 7 0 0 0-7 7c0 2.5 1.2 4 2.5 5.2V23a2 2 0 0 0 2 2h5a2 2 0 0 0 2-2v-3.8C21.8 18 23 16.5 23 14a7 7 0 0 0-7-7z' fill='white'/></svg>">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <header class="top">
-    <div class="wrap top-inner">
-      <div class="brand">
-        <span class="logo" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M9.5 2A3.5 3.5 0 0 0 6 5.5v.1A3.5 3.5 0 0 0 3.5 9a3.5 3.5 0 0 0 .7 2.1A3.5 3.5 0 0 0 3 13.8 3.5 3.5 0 0 0 6 17.3V18a4 4 0 0 0 6 3.5V3.3A3.5 3.5 0 0 0 9.5 2zm5 0A3.5 3.5 0 0 0 12 3.3v18.2a4 4 0 0 0 6-3.5v-.7a3.5 3.5 0 0 0 3-3.5 3.5 3.5 0 0 0-1.2-2.7 3.5 3.5 0 0 0 .7-2.1A3.5 3.5 0 0 0 18 5.6v-.1A3.5 3.5 0 0 0 14.5 2z"/></svg>
-        </span>
-        <span>NeuroScan</span>
+  <div class="ruo-banner" role="note">
+    <strong>Research use only.</strong> Not a medical device. Not for diagnosis or treatment decisions. Results must be reviewed by a qualified radiologist.
+  </div>
+
+  <header class="appbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 2.4 1.2 4 2.6 5.3V18a2 2 0 0 0 2 2h4.8a2 2 0 0 0 2-2v-3.7C17.8 13 19 11.4 19 9a7 7 0 0 0-7-7zm-2 19h4v1h-4z"/></svg>
+      </span>
+      <div>
+        <div class="brand-name">NeuroScan</div>
+        <div class="brand-sub">Brain MRI tumor screening</div>
       </div>
-      <span class="pill">EfficientNetV2 + ResNet50V2</span>
+    </div>
+    <div class="appbar-meta">
+      <span class="status"><span class="dot" aria-hidden="true"></span> Model ready</span>
+      <span class="meta-chip">v2.0 · EfficientNetV2-S + ResNet50V2</span>
     </div>
   </header>
 
-  <main class="wrap">
-    <section class="intro">
-      <h1>Check a brain MRI for a tumor</h1>
-      <p>Upload an axial brain MRI slice. An ensemble of two deep networks classifies it as
-        <strong>tumor</strong> or <strong>no tumor</strong> and highlights the region that drove its decision.</p>
+  <main class="workspace">
+    <!-- Left: case intake -->
+    <aside class="panel intake" aria-labelledby="case-h">
+      <div class="panel-head"><h2 id="case-h">Case</h2><button id="new-case" class="link-btn" type="button">New case</button></div>
+
+      <form id="case-form" class="fields" autocomplete="off" onsubmit="return false">
+        <label>Case ID<input id="f-id" type="text" placeholder="e.g. MRI-2026-0142" maxlength="40"></label>
+        <div class="row2">
+          <label>Age<input id="f-age" type="number" min="0" max="120" placeholder="yrs"></label>
+          <label>Sex
+            <select id="f-sex"><option value="">—</option><option>Female</option><option>Male</option><option>Other</option></select>
+          </label>
+        </div>
+        <label>Scan date<input id="f-date" type="date"></label>
+        <label>Sequence
+          <select id="f-seq"><option value="">Not specified</option><option>T1</option><option>T1 + contrast</option><option>T2</option><option>FLAIR</option></select>
+        </label>
+        <label>Clinical note<textarea id="f-note" rows="2" maxlength="300" placeholder="Optional"></textarea></label>
+        <p class="hint">Case details stay in this browser tab. Only the image is sent for analysis, and it is not stored.</p>
+      </form>
+
+      <div class="section-title">Image</div>
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file" type="file" accept="image/*" hidden>
+        <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M19 15v4H5v-4H3v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4zM12 3 7 8h4v7h2V8h4z"/></svg>
+        <strong>Upload axial MRI slice</strong>
+        <span>Drop file or click · JPG, PNG · max 10 MB</span>
+      </label>
+      <div id="file-name" class="file-name" hidden></div>
+
+      {% if samples %}
+      <div class="section-title">Example cases</div>
+      <div class="samples">
+        {% for s in samples %}
+        <button type="button" class="sample" data-src="{{ url_for('static', filename='samples/' ~ s) }}" title="Example case {{ loop.index }}">
+          <img src="{{ url_for('static', filename='samples/' ~ s) }}" alt="Example case {{ loop.index }}">
+          <span>Case {{ '%02d' % loop.index }}</span>
+        </button>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <button id="analyze" class="btn primary" type="button" disabled>
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></svg>
+        Run analysis
+      </button>
+    </aside>
+
+    <!-- Centre: viewer -->
+    <section class="viewer-wrap" aria-label="Image viewer">
+      <div class="toolbar" role="toolbar" aria-label="Viewer tools">
+        <div class="seg" role="radiogroup" aria-label="View">
+          <button type="button" class="seg-btn active" data-view="scan" role="radio" aria-checked="true">Scan</button>
+          <button type="button" class="seg-btn" data-view="overlay" role="radio" aria-checked="false">Heatmap</button>
+          <button type="button" class="seg-btn" data-view="split" role="radio" aria-checked="false">Side by side</button>
+        </div>
+        <div class="tools">
+          <label class="slider" title="Heatmap opacity">
+            <span>Opacity</span><input id="opacity" type="range" min="0" max="100" value="55">
+          </label>
+          <label class="slider" title="Brightness">
+            <span>Bright</span><input id="bright" type="range" min="50" max="180" value="100">
+          </label>
+          <label class="slider" title="Contrast">
+            <span>Contrast</span><input id="contrast" type="range" min="50" max="200" value="100">
+          </label>
+          <button type="button" class="icon-btn" id="invert" title="Invert" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18V4a8 8 0 0 1 0 16z"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="zoom-out" title="Zoom out"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M19 13H5v-2h14z"/></svg></button>
+          <span id="zoom-level" class="zoom-level">100%</span>
+          <button type="button" class="icon-btn" id="zoom-in" title="Zoom in"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg></button>
+          <button type="button" class="icon-btn" id="reset" title="Reset view"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg></button>
+        </div>
+      </div>
+
+      <div id="viewer" class="viewer">
+        <div id="viewer-empty" class="viewer-empty">
+          <svg viewBox="0 0 24 24" width="48" height="48" aria-hidden="true"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3 3.5-4.5 4.5 6H5z"/></svg>
+          <p>No image loaded</p>
+          <span>Upload a scan or choose an example case</span>
+        </div>
+        <div id="stage" class="stage" hidden>
+          <div class="pane" id="pane-a">
+            <div class="img-stack">
+              <img id="img-scan" alt="MRI scan" draggable="false">
+              <img id="img-heat" class="heat" alt="" draggable="false" hidden>
+            </div>
+            <span class="pane-label" id="label-a">Original</span>
+          </div>
+          <div class="pane" id="pane-b" hidden>
+            <div class="img-stack">
+              <img id="img-scan-b" alt="Analysed scan" draggable="false">
+              <img id="img-heat-b" class="heat" alt="Heatmap" draggable="false">
+            </div>
+            <span class="pane-label">Model attention</span>
+          </div>
+        </div>
+        <div id="analyzing" class="analyzing" hidden>
+          <div class="scanline" aria-hidden="true"></div>
+          <span>Analysing…</span>
+        </div>
+        <div class="corner tl" id="corner-tl"></div>
+        <div class="corner br" id="corner-br"></div>
+        <div class="legend" id="legend" hidden>
+          <span>Low</span><i></i><span>High attention</span>
+        </div>
+      </div>
     </section>
 
-    <div class="grid">
-      <section class="card" aria-labelledby="upload-h">
-        <h2 id="upload-h">1 · Scan</h2>
-        <label id="drop" class="drop" tabindex="0">
-          <input id="file" type="file" accept="image/*" hidden>
-          <img id="preview" alt="" hidden>
-          <span id="drop-text" class="drop-text">
-            <svg viewBox="0 0 24 24" width="36" height="36" aria-hidden="true"><path fill="currentColor" d="M19 15v4H5v-4H3v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4zM12 3 7 8h4v7h2V8h4z"/></svg>
-            <strong>Drop an MRI image here</strong>
-            <span>or click to browse · JPG, PNG, up to 10 MB</span>
-          </span>
-        </label>
+    <!-- Right: findings -->
+    <aside class="panel findings" aria-labelledby="find-h" aria-live="polite">
+      <div class="panel-head"><h2 id="find-h">Findings</h2><span id="find-time" class="muted small"></span></div>
 
-        {% if samples %}
-        <div class="samples">
-          <p class="muted">No scan handy? Try one from the held-out test set:</p>
-          <div class="sample-row">
-            {% for s in samples %}
-            <button type="button" class="sample" data-src="{{ url_for('static', filename='samples/' ~ s) }}" title="{{ s }}">
-              <img src="{{ url_for('static', filename='samples/' ~ s) }}" alt="Sample scan {{ loop.index }}">
-            </button>
-            {% endfor %}
-          </div>
-        </div>
-        {% endif %}
+      <div id="find-empty" class="find-empty">
+        <p>Run an analysis to see the model's findings.</p>
+      </div>
+      <div id="error" class="alert" role="alert" hidden></div>
 
-        <button id="analyze" class="btn" type="button" disabled>Analyse scan</button>
-      </section>
-
-      <section class="card" aria-labelledby="result-h" aria-live="polite">
-        <h2 id="result-h">2 · Result</h2>
-
-        <div id="empty" class="empty">
-          <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>
-          <p>Your result will appear here.</p>
+      <div id="find" hidden>
+        <div id="result-card" class="result-card">
+          <div class="result-kicker">Model impression</div>
+          <div id="result-label" class="result-label"></div>
+          <div id="result-band" class="band"></div>
         </div>
 
-        <div id="loading" class="empty" hidden>
-          <div class="spinner" aria-hidden="true"></div>
-          <p>Analysing scan…</p>
+        <div class="gauge-block">
+          <div class="gauge-head"><span>Tumor probability</span><strong id="prob-value"></strong></div>
+          <div class="gauge" aria-hidden="true">
+            <div class="gauge-zones"><i class="z1"></i><i class="z2"></i><i class="z3"></i></div>
+            <div id="gauge-marker" class="gauge-marker"></div>
+          </div>
+          <div class="gauge-scale"><span>0</span><span>Decision threshold 50%</span><span>100</span></div>
         </div>
 
-        <div id="error" class="alert" role="alert" hidden></div>
+        <dl class="kv">
+          <dt>Finding</dt><dd id="kv-finding"></dd>
+          <dt>Confidence</dt><dd id="kv-conf"></dd>
+          <dt>Attention region</dt><dd id="kv-region"></dd>
+          <dt>Suggested action</dt><dd id="kv-action"></dd>
+        </dl>
 
-        <div id="result" hidden>
-          <div id="verdict" class="verdict">
-            <span id="verdict-icon" class="verdict-icon" aria-hidden="true"></span>
-            <div>
-              <div id="verdict-label" class="verdict-label"></div>
-              <div id="verdict-sub" class="verdict-sub"></div>
-            </div>
-          </div>
+        <details class="tech">
+          <summary>Technical details</summary>
+          <dl class="kv small">
+            <dt>Model</dt><dd>EfficientNetV2-S + ResNet50V2 ensemble</dd>
+            <dt>Members</dt><dd id="kv-members"></dd>
+            <dt>Input</dt><dd id="kv-input"></dd>
+            <dt>Processing</dt><dd id="kv-ms"></dd>
+            <dt>Heatmap</dt><dd>Class activation map, averaged over both networks</dd>
+          </dl>
+        </details>
 
-          <div class="bars">
-            <div class="bar-row">
-              <span>Tumor</span>
-              <div class="bar"><div id="bar-tumor" class="fill tumor"></div></div>
-              <span id="pct-tumor" class="pct"></span>
-            </div>
-            <div class="bar-row">
-              <span>No tumor</span>
-              <div class="bar"><div id="bar-clear" class="fill clear"></div></div>
-              <span id="pct-clear" class="pct"></span>
-            </div>
-          </div>
-
-          <div class="views">
-            <figure>
-              <img id="scan-img" alt="Cropped scan the model analysed">
-              <figcaption>Scan (cropped to the brain)</figcaption>
-            </figure>
-            <figure>
-              <img id="heat-img" alt="Heatmap over the scan">
-              <figcaption>Heatmap: where the model looked</figcaption>
-            </figure>
-          </div>
+        <div class="actions">
+          <button id="print" class="btn" type="button">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19 8H5a3 3 0 0 0-3 3v6h4v4h12v-4h4v-6a3 3 0 0 0-3-3zm-3 11H8v-5h8zm3-7a1 1 0 1 1 0-2 1 1 0 0 1 0 2zM18 3H6v4h12z"/></svg>
+            Print report
+          </button>
         </div>
-      </section>
+      </div>
+    </aside>
+  </main>
+
+  <section class="worklist-wrap" aria-labelledby="wl-h">
+    <div class="worklist panel">
+      <div class="panel-head"><h2 id="wl-h">Session worklist</h2><span class="muted small">Cleared when you close the tab</span></div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Time</th><th>Case ID</th><th>Age / Sex</th><th>Sequence</th><th>Impression</th><th class="num">Tumor prob.</th><th>Confidence</th></tr></thead>
+          <tbody id="worklist"><tr class="empty-row"><td colspan="7">No cases analysed yet.</td></tr></tbody>
+        </table>
+      </div>
     </div>
 
-    <section class="card stats">
-      <h2>About the model</h2>
-      <div class="stat-row">
-        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.cv_accuracy_all_scans * 100) }}%</span><span class="stat-lbl">cross-validated accuracy (253 scans)</span></div>
-        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.accuracy * 100) }}%</span><span class="stat-lbl">accuracy on {{ metrics.test_images }} held-out test scans</span></div>
-        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.tumor_recall * 100) }}%</span><span class="stat-lbl">test tumors caught (recall)</span></div>
-        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.tumor_precision * 100) }}%</span><span class="stat-lbl">test precision</span></div>
+    <div class="perf panel">
+      <div class="panel-head"><h2>Model performance</h2></div>
+      <div class="perf-grid">
+        <div><strong>{{ '%.1f' % (metrics.cv_accuracy_all_scans * 100) }}%</strong><span>Cross-validated accuracy, 253 scans</span></div>
+        <div><strong>{{ '%.1f' % (metrics.accuracy * 100) }}%</strong><span>Accuracy, {{ metrics.test_images }} held-out scans</span></div>
+        <div><strong>{{ '%.1f' % (metrics.tumor_recall * 100) }}%</strong><span>Sensitivity (held-out)</span></div>
+        <div><strong>{{ '%.1f' % (metrics.specificity * 100) }}%</strong><span>Specificity (held-out)</span></div>
       </div>
-      <p class="muted">An ensemble of two ImageNet-pretrained networks, EfficientNetV2-S and ResNet50V2, each with a classifier
-        trained on labelled brain MRI scans; their tumor probabilities are averaged. The architecture was chosen by
-        cross-validation on the training scans only; the {{ metrics.test_images }} test scans were scored once, at the end.</p>
-    </section>
+      <p class="muted small">Trained on a small public dataset (Kaggle "Brain MRI Images for Brain Tumor Detection", 253 axial scans).
+        Binary output only: does not identify tumor type, grade, size or location. Performance on scans from other scanners,
+        sequences or populations is unknown.</p>
+    </div>
+  </section>
 
-    <p class="disclaimer"><strong>Not a medical device.</strong> This is a student research project trained on a small public dataset.
-      It must not be used to diagnose, rule out or treat any condition. Always consult a qualified radiologist or doctor.</p>
-  </main>
+  <footer class="foot">
+    NeuroScan is a student research project · <a href="https://github.com/sahilmishra108/Brain-Tumor-Classification-Using-Deep-Learning" target="_blank" rel="noopener">Source on GitHub</a>
+  </footer>
+
+  <!-- Printable report (filled by app.js) -->
+  <article id="report" class="report" aria-hidden="true">
+    <header>
+      <div>
+        <h1>NeuroScan · AI screening report</h1>
+        <p>Brain MRI tumor screening · Research use only</p>
+      </div>
+      <div class="r-meta" id="r-meta"></div>
+    </header>
+    <table class="r-table" id="r-case"></table>
+    <div class="r-images">
+      <figure><img id="r-scan" alt=""><figcaption>Analysed slice (cropped)</figcaption></figure>
+      <figure><img id="r-heat" alt=""><figcaption>Model attention (class activation map)</figcaption></figure>
+    </div>
+    <h2>Model findings</h2>
+    <table class="r-table" id="r-find"></table>
+    <p class="r-disclaimer"><strong>Important:</strong> This report was generated automatically by a research model trained on 253 public MRI scans
+      (cross-validated accuracy {{ '%.1f' % (metrics.cv_accuracy_all_scans * 100) }}%). It is not a diagnosis and has not been reviewed by a clinician.
+      It must not be used to make or rule out a diagnosis. Refer all imaging to a qualified radiologist.</p>
+  </article>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
