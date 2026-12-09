@@ -1,28 +1,43 @@
 # Brain Tumor Classification Using Deep Learning
 
-Detects brain tumors in MRI scans with a fine-tuned **VGG19** network, served through **NeuroScan**, a Flask web app that shows the verdict, the model's confidence and a **Grad-CAM heatmap** of the region that drove the decision.
+Detects brain tumors in MRI scans with an ensemble of two pretrained CNNs (**EfficientNetV2-S** and **ResNet50V2**), served through **NeuroScan**, a Flask web app that shows the verdict, the model's confidence and a **heatmap** of the region that drove the decision.
 
 ![NeuroScan interface](docs/screenshot.jpg)
 
 ## Results
 
-Measured on **38 held-out test scans** the model never saw during training:
-
-| Metric | Score |
+| Evaluation | Accuracy |
 | --- | --- |
-| Accuracy | **86.8%** |
-| Tumor recall (tumors caught) | 95.7% (22 of 23) |
-| Tumor precision | 84.6% |
+| 5-fold cross-validation over all 253 scans (5 repeats) | **91.9%** |
+| 38 held-out test scans, scored once | 86.8% (33 of 38) |
 
-Confusion matrix (rows = truth): no tumor 11 correct / 4 flagged as tumor · tumor 22 caught / 1 missed.
-Full numbers are in [`models/metrics.json`](models/metrics.json).
+On the test scans it caught 21 of 23 tumors (91.3% recall) with 87.5% precision; confusion matrix (rows = truth): no tumor 12 correct / 3 flagged as tumor · tumor 21 caught / 2 missed.
+
+With only 38 test scans, a single scan moves accuracy by 2.6 points, so the cross-validated figure is the steadier estimate. Full numbers are in [`models/metrics.json`](models/metrics.json).
+
+### Choosing the model
+
+Six ImageNet backbones were compared by 5-fold cross-validation on the 215 training + validation scans only (test scans untouched), each with a logistic regression head on pooled features:
+
+| Backbone | CV accuracy |
+| --- | --- |
+| **EfficientNetV2-S + ResNet50V2 (ensemble)** | **93.2%** |
+| EfficientNetV2-S | 91.6% |
+| ResNet50V2 | 90.5% |
+| EfficientNetV2-B0 | 88.5% |
+| DenseNet121 | 88.4% |
+| VGG19 | 87.8% |
+| ConvNeXt-Tiny | 87.0% |
+
+For reference, the original notebook's VGG19 reached about 70% validation accuracy. Over all 253 scans, VGG19 features cross-validate at 88.1% against the ensemble's 91.9%.
 
 ## How it works
 
-1. **Crop to the brain.** Each scan is blurred and thresholded, and the largest contour is used to cut away the black border around the skull.
-2. **Resize** to 240 × 240 and apply VGG19's ImageNet preprocessing.
-3. **Classify** with VGG19 (pretrained on ImageNet): a new head (global average pooling → dense 128 → softmax) is trained first with the backbone frozen, then the last convolutional block (`block5`) is fine-tuned with a small learning rate. Training uses random flips, rotations, zoom, shifts and brightness changes.
-4. **Explain** with Grad-CAM on `block5_conv4`, overlaid on the scan.
+1. **Crop to the brain.** Each scan is blurred and thresholded, and the largest contour's bounding box cuts away the black border around the skull.
+2. **Resize** to 240 × 240.
+3. **Extract features** with EfficientNetV2-S and ResNet50V2 (ImageNet weights, global average pooling).
+4. **Classify** each feature vector with a logistic regression head trained on the MRI scans (plus 6 augmented copies of each: flips, rotations, zoom, shifts, brightness), then average the two tumor probabilities.
+5. **Explain.** Because each head is linear on pooled features, its class activation map is exact: the head's weights applied to every position of the last feature map. The two maps are averaged and overlaid on the scan.
 
 ## Run it
 
@@ -39,10 +54,12 @@ python app.py
 
 Open http://127.0.0.1:5000, drop in an MRI image or click one of the sample scans. Uploaded scans are processed in memory and never saved.
 
-The fine-tuned layers are in `models/` (34 MB). On first start Keras downloads the standard VGG19 ImageNet weights (80 MB) once and caches them. To retrain from scratch (about 25 minutes on a laptop CPU):
+The trained heads are tiny (`models/heads.npz`). On first start Keras downloads the standard EfficientNetV2-S and ResNet50V2 ImageNet weights (about 175 MB) once and caches them.
+
+To retrain (about 10 minutes on a laptop CPU; add `--compare` to re-run the backbone comparison, about 30 minutes more):
 
 ```bash
-python train.py
+python train.py --cache features
 ```
 
 ## Dataset
@@ -54,9 +71,9 @@ python train.py
 | Path | What it is |
 | --- | --- |
 | `app.py` | Flask server: upload endpoint and web page |
-| `tumor_model.py` | Model definition, preprocessing (brain crop) and Grad-CAM |
-| `train.py` | Training and evaluation script |
-| `models/` | Trained weights and test metrics |
+| `tumor_model.py` | Backbones, preprocessing (brain crop), ensemble prediction and heatmaps |
+| `train.py` | Feature extraction, cross-validation, training and test evaluation |
+| `models/` | Trained classifier heads and metrics |
 | `templates/`, `static/` | Web interface; `static/samples/` holds held-out test scans |
 | `Advance DL Project Brain Tumor Image Classification.ipynb` | Original exploration notebook |
 | `archive.zip` | Dataset |
@@ -67,7 +84,7 @@ This is a student research project, **not a medical device**. It was trained on 
 
 ## Tech stack
 
-Python · TensorFlow / Keras · VGG19 · OpenCV · NumPy · Flask · HTML, CSS, JavaScript
+Python · TensorFlow / Keras · EfficientNetV2 · ResNet50V2 · scikit-learn · OpenCV · NumPy · Flask · HTML, CSS, JavaScript
 
 ## Author
 

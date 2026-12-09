@@ -16,14 +16,14 @@
         </span>
         <span>NeuroScan</span>
       </div>
-      <span class="pill">VGG19 · Grad-CAM</span>
+      <span class="pill">EfficientNetV2 + ResNet50V2</span>
     </div>
   </header>
 
   <main class="wrap">
     <section class="intro">
       <h1>Check a brain MRI for a tumor</h1>
-      <p>Upload an axial brain MRI slice. A fine-tuned VGG19 network classifies it as
+      <p>Upload an axial brain MRI slice. An ensemble of two deep networks classifies it as
         <strong>tumor</strong> or <strong>no tumor</strong> and highlights the region that drove its decision.</p>
     </section>
 
@@ -99,8 +99,8 @@
               <figcaption>Scan (cropped to the brain)</figcaption>
             </figure>
             <figure>
-              <img id="heat-img" alt="Grad-CAM heatmap over the scan">
-              <figcaption>Grad-CAM: where the model looked</figcaption>
+              <img id="heat-img" alt="Heatmap over the scan">
+              <figcaption>Heatmap: where the model looked</figcaption>
             </figure>
           </div>
         </div>
@@ -110,14 +110,14 @@
     <section class="card stats">
       <h2>About the model</h2>
       <div class="stat-row">
-        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.accuracy * 100) }}%</span><span class="stat-lbl">test accuracy</span></div>
-        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.tumor_recall * 100) }}%</span><span class="stat-lbl">tumors caught (recall)</span></div>
-        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.tumor_precision * 100) }}%</span><span class="stat-lbl">precision</span></div>
-        <div class="stat"><span class="stat-num">{{ metrics.test_images }}</span><span class="stat-lbl">held-out test scans</span></div>
+        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.cv_accuracy_all_scans * 100) }}%</span><span class="stat-lbl">cross-validated accuracy (253 scans)</span></div>
+        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.accuracy * 100) }}%</span><span class="stat-lbl">accuracy on {{ metrics.test_images }} held-out test scans</span></div>
+        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.tumor_recall * 100) }}%</span><span class="stat-lbl">test tumors caught (recall)</span></div>
+        <div class="stat"><span class="stat-num">{{ '%.1f' % (metrics.tumor_precision * 100) }}%</span><span class="stat-lbl">test precision</span></div>
       </div>
-      <p class="muted">VGG19 pretrained on ImageNet, last convolutional block fine-tuned on 253 labelled brain MRI scans
-        (train {{ metrics.split.train }} · validation {{ metrics.split.val }} · test {{ metrics.split.test }}).
-        The test scans were never seen during training.</p>
+      <p class="muted">An ensemble of two ImageNet-pretrained networks, EfficientNetV2-S and ResNet50V2, each with a classifier
+        trained on labelled brain MRI scans; their tumor probabilities are averaged. The architecture was chosen by
+        cross-validation on the training scans only; the {{ metrics.test_images }} test scans were scored once, at the end.</p>
     </section>
 
     <p class="disclaimer"><strong>Not a medical device.</strong> This is a student research project trained on a small public dataset.

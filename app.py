@@ -15,7 +15,7 @@ from pathlib import Path
 import cv2
 from flask import Flask, jsonify, render_template, request
 
-from tumor_model import WEIGHTS_PATH, TumorClassifier, decode_image, overlay
+from tumor_model import HEADS_PATH, TumorClassifier, decode_image, overlay
 
 ROOT = Path(__file__).parent
 ALLOWED = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
@@ -23,10 +23,10 @@ ALLOWED = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024  # 10 MB
 
-if not WEIGHTS_PATH.exists():
-    raise SystemExit(f"Model weights not found at {WEIGHTS_PATH}. Run `python train.py` first.")
+if not HEADS_PATH.exists():
+    raise SystemExit(f"Trained heads not found at {HEADS_PATH}. Run `python train.py` first.")
 classifier = TumorClassifier()
-METRICS = json.loads((WEIGHTS_PATH.parent / "metrics.json").read_text())
+METRICS = json.loads((HEADS_PATH.parent / "metrics.json").read_text())
 
 
 def to_data_url(rgb) -> str:

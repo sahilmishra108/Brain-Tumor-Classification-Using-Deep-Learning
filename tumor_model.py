@@ -1,10 +1,17 @@
-"""Model, preprocessing and Grad-CAM shared by train.py and app.py.
+"""Model, preprocessing and heatmaps shared by train.py and app.py.
 
-The classifier is a VGG19 backbone (ImageNet weights) with its last
-convolutional block fine-tuned and a small classification head on top.
-Blocks 1-4 stay exactly at their ImageNet values, so models/ stores only
-the layers training changed (block5 + head); the rest is loaded from
-Keras' standard VGG19 ImageNet weights (downloaded once, then cached).
+The classifier is an ensemble of two ImageNet-pretrained CNNs,
+EfficientNetV2-S and ResNet50V2. Each one turns the scan into a feature
+vector (global average pooling of its last feature map), a logistic
+regression head trained on our MRI scans turns that into a tumor
+probability, and the two probabilities are averaged.
+
+Only the small heads are stored in models/heads.npz; the backbones'
+standard ImageNet weights are downloaded by Keras once and cached.
+
+Because each head is linear on top of global average pooling, its class
+activation map (CAM) is exact: the head's weights applied to every
+position of the last feature map. That is the heatmap the app shows.
 """
 
 from __future__ import annotations
@@ -16,15 +23,27 @@ import numpy as np
 
 IMG_SIZE = 240
 CLASSES = ("No tumor", "Tumor")
-WEIGHTS_PATH = Path(__file__).parent / "models" / "vgg19_brain_tumor_finetuned.npz"
-LAST_CONV = "block5_conv4"
+HEADS_PATH = Path(__file__).parent / "models" / "heads.npz"
+BACKBONE_NAMES = ("effv2s", "resnet50v2")
+
+
+def backbone(name: str):
+    """(Keras model returning the last feature map, preprocess function)."""
+    from tensorflow.keras import applications as A
+
+    ctor, prep = {
+        "effv2s": (A.EfficientNetV2S, A.efficientnet_v2.preprocess_input),
+        "resnet50v2": (A.ResNet50V2, A.resnet_v2.preprocess_input),
+    }[name]
+    model = ctor(include_top=False, weights="imagenet", input_shape=(IMG_SIZE, IMG_SIZE, 3))
+    return model, prep
 
 
 def crop_brain(image_bgr: np.ndarray) -> np.ndarray:
     """Crop the scan to the brain's bounding box (drops the black border).
 
     Same idea as the notebook: blur, threshold, take the largest contour
-    and cut out its extreme points. Falls back to the full image.
+    and cut out its bounding box. Falls back to the full image.
     """
     gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
     gray = cv2.GaussianBlur(gray, (5, 5), 0)
@@ -51,116 +70,61 @@ def decode_image(data: bytes) -> np.ndarray:
 
 
 def prepare(image_bgr: np.ndarray) -> np.ndarray:
-    """Crop and resize to the network's input; returns RGB uint8 (240x240x3)."""
+    """Crop and resize to the network input; returns RGB uint8 (240x240x3)."""
     cropped = crop_brain(image_bgr)
     resized = cv2.resize(cropped, (IMG_SIZE, IMG_SIZE), interpolation=cv2.INTER_AREA)
     return cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
 
 
-def preprocess(batch_rgb: np.ndarray) -> np.ndarray:
-    """RGB uint8 batch -> VGG19 input (BGR, ImageNet mean subtracted)."""
-    from tensorflow.keras.applications.vgg19 import preprocess_input
-
-    return preprocess_input(np.asarray(batch_rgb, dtype=np.float32).copy())
-
-
-def build_model(imagenet: bool = True):
-    """VGG19 + classification head. Expects preprocess()-ed input."""
-    import tensorflow as tf
-    from tensorflow.keras import layers
-
-    inputs = layers.Input((IMG_SIZE, IMG_SIZE, 3), name="image")
-    x = inputs
-    base = tf.keras.applications.VGG19(
-        include_top=False,
-        weights="imagenet" if imagenet else None,
-        input_shape=(IMG_SIZE, IMG_SIZE, 3),
-    )
-    for layer in base.layers:
-        layer.trainable = layer.name.startswith("block5")
-    features = base(x)
-    x = layers.GlobalAveragePooling2D(name="gap")(features)
-    x = layers.Dropout(0.4, name="drop1")(x)
-    x = layers.Dense(128, activation="relu", name="head_dense")(x)
-    x = layers.Dropout(0.3, name="drop2")(x)
-    outputs = layers.Dense(len(CLASSES), activation="softmax", name="probs")(x)
-    return tf.keras.Model(inputs, outputs, name="vgg19_brain_tumor")
-
-
-def _trained_layers(model):
-    """Layers whose weights training changed: VGG19 block5 and the head."""
-    base = model.get_layer("vgg19")
-    layers = [l for l in base.layers if l.name.startswith("block5") and l.weights]
-    layers += [l for l in model.layers if l is not base and l.weights]
-    return layers
-
-
-def save_trained(model, path: Path = WEIGHTS_PATH) -> None:
-    arrays = {}
-    for layer in _trained_layers(model):
-        for i, w in enumerate(layer.get_weights()):
-            arrays[f"{layer.name}/{i}"] = w
-    path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path, **arrays)
-
-
-def load_trained(model, path: Path = WEIGHTS_PATH) -> None:
-    data = np.load(path)
-    for layer in _trained_layers(model):
-        n = len(layer.get_weights())
-        layer.set_weights([data[f"{layer.name}/{i}"] for i in range(n)])
+def _sigmoid(z):
+    return 1.0 / (1.0 + np.exp(-z))
 
 
 class TumorClassifier:
-    """Loads the trained weights once and answers predictions with Grad-CAM."""
+    """Loads both backbones and the trained heads once; predicts with a CAM."""
 
-    def __init__(self, weights: Path = WEIGHTS_PATH):
-        import tensorflow as tf
-
-        self.tf = tf
-        self.model = build_model(imagenet=True)
-        load_trained(self.model, weights)
-        base = self.model.get_layer("vgg19")
-        # Split the network at the last conv layer for Grad-CAM:
-        # image -> conv features -> pool -> head -> probabilities.
-        self._to_conv = tf.keras.Model(base.inputs, base.get_layer(LAST_CONV).output)
-        self._pool = base.get_layer("block5_pool")
-        self._head = self.model.layers[self.model.layers.index(base) + 1 :]
+    def __init__(self, heads: Path = HEADS_PATH):
+        data = np.load(heads)
+        self.members = []
+        for name in BACKBONE_NAMES:
+            model, prep = backbone(name)
+            # Fold the scaler into the weights: logit = f @ w + b.
+            scale = data[f"{name}/scale"]
+            w = data[f"{name}/coef"] / scale
+            b = float(data[f"{name}/intercept"] - (data[f"{name}/mean"] * w).sum())
+            self.members.append((model, prep, w.astype(np.float32), b))
 
     def predict(self, image_bgr: np.ndarray) -> dict:
-        tf = self.tf
         rgb = prepare(image_bgr)
-        conv = self._to_conv(preprocess(rgb[None, ...]), training=False)
-        with tf.GradientTape() as tape:
-            tape.watch(conv)
-            y = self._pool(conv)
-            for layer in self._head:
-                y = layer(y, training=False)
-            probs = y
-            idx = int(tf.argmax(probs[0]))
-            score = probs[:, idx]
-        grads = tape.gradient(score, conv)
-        heat = None
-        if grads is not None:
-            weights = tf.reduce_mean(grads, axis=(0, 1, 2))
-            cam = tf.reduce_sum(conv[0] * weights, axis=-1).numpy()
-            cam = np.maximum(cam, 0)
+        probs, cams = [], []
+        for model, prep, w, b in self.members:
+            fmap = model(prep(rgb[None].astype(np.float32)), training=False).numpy()[0]
+            probs.append(_sigmoid(fmap.mean(axis=(0, 1)) @ w + b))
+            cams.append(fmap @ w)  # per-position contribution to the tumor logit
+        p_tumor = float(np.mean(probs))
+        tumor = p_tumor >= 0.5
+
+        heat = np.zeros((IMG_SIZE, IMG_SIZE), np.float32)
+        for cam in cams:
+            cam = cam if tumor else -cam  # show evidence for the predicted class
+            cam = np.maximum(cam - np.median(cam), 0)
             if cam.max() > 0:
                 cam = cam / cam.max()
-            heat = cv2.resize(cam, (IMG_SIZE, IMG_SIZE))
-        p = probs[0].numpy().astype(float)
+            heat += cv2.resize(cam.astype(np.float32), (IMG_SIZE, IMG_SIZE), interpolation=cv2.INTER_CUBIC)
+        heat = np.clip(heat / len(cams), 0, 1)
+
         return {
-            "label": CLASSES[idx],
-            "tumor": idx == 1,
-            "confidence": float(p[idx]),
-            "probabilities": {c: float(v) for c, v in zip(CLASSES, p)},
+            "label": CLASSES[int(tumor)],
+            "tumor": tumor,
+            "confidence": p_tumor if tumor else 1 - p_tumor,
+            "probabilities": {"No tumor": 1 - p_tumor, "Tumor": p_tumor},
             "image": rgb,
             "heatmap": heat,
         }
 
 
 def overlay(rgb: np.ndarray, heat: np.ndarray | None, alpha: float = 0.45) -> np.ndarray:
-    """Blend a Grad-CAM heatmap over the (cropped) scan; returns RGB uint8."""
+    """Blend a heatmap over the (cropped) scan; returns RGB uint8."""
     if heat is None:
         return rgb
     colored = cv2.applyColorMap(np.uint8(255 * heat), cv2.COLORMAP_JET)
