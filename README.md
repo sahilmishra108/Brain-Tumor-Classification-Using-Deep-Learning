@@ -2,6 +2,8 @@
 
 Detects brain tumors in MRI scans with an ensemble of two pretrained CNNs (**EfficientNetV2-S** and **ResNet50V2**), served through **NeuroScan**, a clinical-style web viewer that shows the model's impression, its confidence and a **heatmap** of the region that drove the decision.
 
+**Live demo: [neuroscan-aqxo.onrender.com](https://neuroscan-aqxo.onrender.com)** (free hosting: the first visit after a quiet spell takes about a minute to wake up)
+
 ![NeuroScan interface](docs/screenshot.jpg)
 
 ## The interface
